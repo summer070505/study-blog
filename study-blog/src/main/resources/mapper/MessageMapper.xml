@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xuyiming.study_blog.mapper.MessageMapper">
+    <resultMap id="BaseResultMap" type="com.xuyiming.study_blog.entity.Message">
+        <id column="id" property="id"/>
+        <result column="from_user_id" property="fromUserId"/>
+        <result column="to_user_id" property="toUserId"/>
+        <result column="content" property="content"/>
+        <result column="is_read" property="isRead"/>
+        <result column="create_time" property="createTime"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.xuyiming.study_blog.entity.Message" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO messages (from_user_id, to_user_id, content, is_read)
+        VALUES (#{fromUserId}, #{toUserId}, #{content}, #{isRead})
+    </insert>
+
+    <select id="getConversation" resultMap="BaseResultMap">
+        SELECT * FROM messages
+        WHERE (from_user_id = #{userId1} AND to_user_id = #{userId2})
+           OR (from_user_id = #{userId2} AND to_user_id = #{userId1})
+        ORDER BY create_time ASC
+            LIMIT #{offset}, #{limit}
+    </select>
+
+    <update id="markAsRead">
+        UPDATE messages SET is_read = 1 WHERE id = #{messageId}
+    </update>
+
+    <update id="markAllAsRead">
+        UPDATE messages SET is_read = 1
+        WHERE from_user_id = #{fromUserId} AND to_user_id = #{toUserId} AND is_read = 0
+    </update>
+
+    <select id="countUnread" resultType="int">
+        SELECT COUNT(*) FROM messages WHERE to_user_id = #{userId} AND is_read = 0
+    </select>
+
+    <select id="getRecentConversations" resultMap="BaseResultMap">
+        SELECT m1.* FROM messages m1
+                             INNER JOIN (
+            SELECT MAX(create_time) as latest_time,
+                   CASE WHEN from_user_id = #{userId} THEN to_user_id ELSE from_user_id END as other_user
+            FROM messages
+            WHERE from_user_id = #{userId} OR to_user_id = #{userId}
+            GROUP BY other_user
+        ) m2 ON m1.create_time = m2.latest_time
+        ORDER BY m1.create_time DESC
+    </select>
+</mapper>

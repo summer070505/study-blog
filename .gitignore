@@ -1,0 +1,15 @@
+# 前端
+my-vue-app/node_modules/
+my-vue-app/dist/
+my-vue-app/.env*
+
+# 后端（注意路径是 study-blog 子目录）
+study-blog/target/
+study-blog/.mvn/
+study-blog/mvnw*
+
+# 根目录下误产生的多余文件夹（关键！）
+node_modules/
+target/
+.idea/
+.vscode/

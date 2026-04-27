@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xuyiming.study_blog.mapper.ArticleMapper">
+
+    <!-- 通用结果映射 -->
+    <resultMap id="BaseResultMap" type="com.xuyiming.study_blog.entity.Article">
+        <id column="id" property="id"/>
+        <result column="title" property="title"/>
+        <result column="content" property="content"/>
+        <result column="category" property="category"/>
+        <!-- 其他字段映射 -->
+        <result column="user_id" property="userId"/>
+        <result column="tags" property="tags"/>
+        <result column="cover_image" property="coverImage"/>
+        <result column="attachment" property="attachment"/>
+        <result column="create_time" property="createTime"/>
+        <result column="update_time" property="updateTime"/>
+        <result column="views" property="views"/>
+        <!-- 作者名字：优先昵称，否则用户名 -->
+        <result column="authorName" property="authorName"/>
+        <result column="visibility" property="visibility"/>
+    </resultMap>
+
+    <select id="findById" parameterType="Long" resultMap="BaseResultMap">
+        SELECT
+            a.id, a.title, a.content, a.category, a.user_id, a.tags,
+            a.cover_image, a.attachment, a.create_time, a.update_time, a.views,
+            COALESCE(u.nickname, u.username) AS authorName,
+            u.avatar AS authorAvatar
+        FROM articles a
+                 LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.id = #{id}
+    </select>
+    <!-- 查询所有文章（首页） -->
+    <select id="findAll" resultMap="BaseResultMap" parameterType="map">
+        SELECT a.*,
+        COALESCE(u.nickname, u.username) AS authorName,
+        u.avatar AS authorAvatar
+        FROM articles a
+        LEFT JOIN users u ON a.user_id = u.id
+        WHERE 1=1
+        <if test="currentUserId != null">
+            AND (
+            a.visibility = 'PUBLIC'
+            OR (a.visibility = 'FANS' AND EXISTS (
+            SELECT 1 FROM follows WHERE followee_id = a.user_id AND follower_id = #{currentUserId}
+            ))
+            OR (a.visibility = 'FOLLOWING' AND EXISTS (
+            SELECT 1 FROM follows WHERE follower_id = a.user_id AND followee_id = #{currentUserId}
+            ))
+            OR (a.visibility = 'PRIVATE' AND a.user_id = #{currentUserId})
+            )
+        </if>
+        <if test="currentUserId == null">
+            AND a.visibility = 'PUBLIC'
+        </if>
+        ORDER BY a.create_time DESC
+    </select>
+
+    <!-- 保存文章（已绑定 userId） -->
+    <insert id="insert" parameterType="com.xuyiming.study_blog.entity.Article" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO articles (
+            title,
+            content,
+            category,
+            user_id,
+            tags,
+            cover_image,
+            attachment,
+            create_time,
+            update_time,
+            visibility
+        ) VALUES (
+                     #{title},
+                     #{content},
+                     #{category},
+                     #{userId},
+                     #{tags},
+                     #{coverImage},
+                     #{attachment},
+                     #{createTime},
+                     #{updateTime},
+                     #{visibility}
+                 )
+    </insert>
+
+    <!-- 更新文章 -->
+    <update id="update" parameterType="com.xuyiming.study_blog.entity.Article">
+        UPDATE articles
+        SET title = #{title},
+            content = #{content},
+            category = #{category},
+            update_time = #{updateTime}
+        WHERE id = #{id}
+    </update>
+
+    <!-- 删除文章 -->
+    <delete id="deleteById" parameterType="Long">
+        DELETE FROM articles WHERE id = #{id}
+    </delete>
+
+    <!-- 按标题搜索 -->
+    <select id="findByTitleContaining" parameterType="String" resultMap="BaseResultMap">
+        SELECT
+            a.*,
+            COALESCE(u.nickname, u.username) AS authorName,
+            u.avatar AS authorAvatar
+        FROM articles a
+                 LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.title LIKE CONCAT('%', #{keyword}, '%')
+    </select>
+
+    <!-- 按分类查询 -->
+    <select id="findByCategory" parameterType="com.xuyiming.study_blog.enums.ArticleCategory" resultMap="BaseResultMap">
+        SELECT
+            a.*,
+            COALESCE(u.nickname, u.username) AS authorName,
+            u.avatar AS authorAvatar
+        FROM articles a
+                 LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.category = #{category}
+    </select>
+
+    <!-- 根据用户ID查询（我的成果） -->
+    <select id="findByUserId" parameterType="Long" resultMap="BaseResultMap">
+        SELECT
+            a.*,
+            COALESCE(u.nickname, u.username) AS authorName,
+            u.avatar AS authorAvatar
+        FROM articles a
+                 LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.user_id = #{userId}
+        ORDER BY a.create_time DESC
+    </select>
+
+    <!-- 统计用户文章数 -->
+    <select id="countByUserId" parameterType="Long" resultType="int">
+        SELECT COUNT(*) FROM articles WHERE user_id = #{userId}
+    </select>
+
+    <!-- 统计用户文章总浏览量 -->
+    <select id="sumViewsByUserId" parameterType="Long" resultType="Long">
+        SELECT COALESCE(SUM(views), 0) FROM articles WHERE user_id = #{userId}
+    </select>
+
+    <!-- 统计用户文章总点赞数 -->
+    <select id="sumLikesByUserId" resultType="Long">
+        SELECT COUNT(*)
+        FROM article_likes al
+                 JOIN articles a ON al.article_id = a.id
+        WHERE a.user_id = #{userId}
+    </select>
+
+    <!-- 统计用户收到的总评论数 -->
+    <select id="countCommentsByUserId" resultType="int">
+        SELECT COUNT(*) FROM comments WHERE user_id = #{userId}
+    </select>
+    <!-- 近6个月文章发布趋势 -->
+    <select id="getMonthlyArticleCount" parameterType="Long" resultType="java.util.HashMap">
+        SELECT
+            DATE_FORMAT(create_time, '%Y-%m') as month,
+            COUNT(*) as count
+        FROM articles
+        WHERE user_id = #{userId}
+          AND create_time >= DATE_SUB(NOW(), INTERVAL 6 MONTH)
+        GROUP BY DATE_FORMAT(create_time, '%Y-%m')
+        ORDER BY month ASC
+    </select>
+
+    <select id="search" resultMap="BaseResultMap">
+        SELECT
+        a.*,
+        COALESCE(u.nickname, u.username) AS authorName,
+        u.avatar AS authorAvatar
+        FROM articles a
+        LEFT JOIN users u ON a.user_id = u.id
+        <where>
+            <if test="userId != null">
+                AND a.user_id = #{userId}
+            </if>
+            <if test="category != null">
+                AND a.category = #{category}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (a.title LIKE CONCAT('%', #{keyword}, '%')
+                OR a.tags LIKE CONCAT('%', #{keyword}, '%'))
+            </if>
+            <!-- 可见性过滤 -->
+            <if test="currentUserId != null">
+                AND (
+                a.visibility = 'PUBLIC'
+                OR (a.visibility = 'FANS' AND EXISTS (
+                SELECT 1 FROM follows WHERE followee_id = a.user_id AND follower_id = #{currentUserId}
+                ))
+                OR (a.visibility = 'FOLLOWING' AND EXISTS (
+                SELECT 1 FROM follows WHERE follower_id = a.user_id AND followee_id = #{currentUserId}
+                ))
+                OR (a.visibility = 'PRIVATE' AND a.user_id = #{currentUserId})
+                )
+            </if>
+            <if test="currentUserId == null">
+                AND a.visibility = 'PUBLIC'
+            </if>
+        </where>
+        ORDER BY a.create_time DESC
+    </select>
+
+    <select id="findByUserFavorites" resultMap="BaseResultMap">
+        SELECT
+        a.*,
+        COALESCE(u.nickname, u.username) AS authorName,
+        u.avatar AS authorAvatar
+        FROM articles a
+        LEFT JOIN users u ON a.user_id = u.id
+        WHERE a.id IN
+        <foreach collection="list" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        ORDER BY a.create_time DESC
+    </select>
+
+    <update id="incrementViews">
+        UPDATE articles SET views = views + 1 WHERE id = #{id}
+    </update>
+
+    <select id="findIdsByUserId" resultType="java.lang.Long">
+        SELECT id FROM articles WHERE user_id = #{userId}
+    </select>
+
+    <select id="getLast7DaysArticleCount" resultType="java.util.HashMap">
+        SELECT DATE(create_time) as date, COUNT(*) as count
+        FROM articles
+        WHERE create_time >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
+        GROUP BY DATE(create_time)
+        ORDER BY date ASC
+    </select>
+
+    <select id="getCategoryStats" resultType="java.util.HashMap">
+        SELECT category, COUNT(*) as count
+        FROM articles
+        GROUP BY category
+    </select>
+</mapper>
